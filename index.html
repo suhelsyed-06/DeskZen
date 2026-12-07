@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>デスクワーク 姿勢 休憩 タイマー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @keyframes ring-pulse { 0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,0.4)} 50%{box-shadow:0 0 0 20px rgba(16,185,129,0)} }
+  .ring-pulse { animation: ring-pulse 1.5s infinite; }
+  @keyframes break-glow { 0%,100%{box-shadow:0 0 0 0 rgba(251,191,36,0.6)} 50%{box-shadow:0 0 0 25px rgba(251,191,36,0)} }
+  .break-glow { animation: break-glow 0.8s ease infinite; }
+  .progress-ring { transition: stroke-dashoffset 1s linear; }
+</style>
+</head>
+<body class="bg-gray-950 text-white min-h-screen flex flex-col items-center p-4" role="main">
+
+<h1 class="text-2xl font-bold text-center mt-4 mb-1 text-teal-400">デスクワーク 休憩 タイマー</h1>
+<p class="text-center text-gray-500 text-sm mb-6">20-20-20ルール＋1時間ごとの立ち上がりで目と体を守ろう</p>
+
+<div class="w-full max-w-sm space-y-4">
+
+  <!-- メインタイマー円 -->
+  <div class="flex flex-col items-center">
+    <div id="timer-ring" class="relative w-56 h-56 ring-pulse rounded-full">
+      <svg class="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 200 200" aria-hidden="true">
+        <circle cx="100" cy="100" r="88" fill="none" stroke="rgb(31,41,55)" stroke-width="14"/>
+        <circle id="progress-ring" class="progress-ring" cx="100" cy="100" r="88" fill="none"
+          stroke="rgb(16,185,129)" stroke-width="14"
+          stroke-dasharray="552.9" stroke-dashoffset="0" stroke-linecap="round"/>
+      </svg>
+      <div class="absolute inset-0 flex flex-col items-center justify-center">
+        <div id="phase-label" class="text-sm font-bold text-teal-400 mb-1">作業時間</div>
+        <div id="timer-display" class="text-5xl font-extrabold tabular-nums" aria-live="polite">20:00</div>
+        <div id="phase-desc" class="text-xs text-gray-500 mt-1">あと20分</div>
+      </div>
+    </div>
+
+    <!-- 操作ボタン -->
+    <div class="flex gap-3 mt-4">
+      <button id="start-stop-btn" onclick="toggleTimer()" class="bg-teal-600 hover:bg-teal-500 font-bold px-8 py-3 rounded-xl transition text-lg" aria-label="タイマー開始">▶ スタート</button>
+      <button onclick="resetTimer()" class="bg-gray-700 hover:bg-gray-600 font-bold px-4 py-3 rounded-xl transition" aria-label="リセット">⏹</button>
+    </div>
+  </div>
+
+  <!-- 現在のフェーズ情報 -->
+  <div id="phase-info-card" class="bg-gray-900 rounded-2xl p-4 text-center hidden">
+    <div id="phase-content" class="text-lg font-bold text-yellow-300 mb-2"></div>
+    <div id="stretch-guide" class="text-sm text-gray-300 leading-relaxed"></div>
+    <button id="done-btn" onclick="markDone()" class="mt-3 bg-yellow-500 hover:bg-yellow-400 text-black font-bold px-8 py-2 rounded-xl transition" aria-label="完了">完了 ✓</button>
+  </div>
+
+  <!-- 進捗インジケーター -->
+  <div class="bg-gray-900 rounded-2xl p-4">
+    <div class="flex justify-between items-center mb-3">
+      <span class="text-sm font-bold text-gray-400">セッション進捗</span>
+      <span id="break-count" class="text-teal-400 font-bold text-sm" aria-live="polite">休憩 0回</span>
+    </div>
+    <div class="flex gap-1.5 mb-3" id="work-blocks" role="group" aria-label="作業ブロック"></div>
+    <div class="flex justify-between text-xs text-gray-500">
+      <span>20分サイクル</span>
+      <span id="standup-indicator" class="text-orange-400 font-bold"></span>
+    </div>
+  </div>
+
+  <!-- 設定 -->
+  <div class="bg-gray-900 rounded-2xl p-4">
+    <h2 class="font-bold text-gray-300 mb-3">設定</h2>
+    <div class="space-y-3">
+      <div class="flex justify-between items-center">
+        <label class="text-sm text-gray-400" for="work-interval">作業間隔（分）</label>
+        <div class="flex items-center gap-2">
+          <input id="work-interval" type="range" min="10" max="60" step="5" value="20"
+            class="w-28 accent-teal-500" oninput="updateIntervalDisplay()" aria-label="作業間隔">
+          <span id="work-interval-val" class="text-teal-400 font-bold w-10 text-right">20分</span>
+        </div>
+      </div>
+      <div class="flex justify-between items-center">
+        <label class="text-sm text-gray-400" for="break-interval">目の休憩（秒）</label>
+        <div class="flex items-center gap-2">
+          <input id="break-interval" type="range" min="10" max="60" step="5" value="20"
+            class="w-28 accent-yellow-500" oninput="updateIntervalDisplay()" aria-label="目の休憩時間">
+          <span id="break-interval-val" class="text-yellow-400 font-bold w-10 text-right">20秒</span>
+        </div>
+      </div>
+      <div class="flex justify-between items-center">
+        <label class="text-sm text-gray-400" for="standup-interval">立ち上がり（分）</label>
+        <div class="flex items-center gap-2">
+          <input id="standup-interval" type="range" min="30" max="120" step="15" value="60"
+            class="w-28 accent-orange-500" oninput="updateIntervalDisplay()" aria-label="立ち上がり間隔">
+          <span id="standup-interval-val" class="text-orange-400 font-bold w-10 text-right">60分</span>
+        </div>
+      </div>
+      <div class="flex justify-between items-center">
+        <label class="text-sm text-gray-400">ブラウザ通知</label>
+        <button id="notif-btn" onclick="requestNotification()" class="bg-gray-700 hover:bg-gray-600 text-xs px-3 py-1.5 rounded-lg transition" aria-label="通知を有効化">許可を求める</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ストレッチガイド -->
+  <div class="bg-gray-900 rounded-2xl p-4">
+    <h2 class="font-bold text-gray-300 mb-3">ストレッチガイド</h2>
+    <div class="grid grid-cols-2 gap-2 text-sm">
+      <div class="bg-gray-800 rounded-xl p-3">
+        <div class="text-teal-400 font-bold mb-1">👁 目のケア</div>
+        <div class="text-gray-400 text-xs">20秒間、20フィート（6m）先を見つめる。窓の外の木や建物を見よう</div>
+      </div>
+      <div class="bg-gray-800 rounded-xl p-3">
+        <div class="text-blue-400 font-bold mb-1">🦒 首のストレッチ</div>
+        <div class="text-gray-400 text-xs">ゆっくり左右に傾ける×5回。前後にも動かして緊張をほぐす</div>
+      </div>
+      <div class="bg-gray-800 rounded-xl p-3">
+        <div class="text-purple-400 font-bold mb-1">🤸 肩のほぐし</div>
+        <div class="text-gray-400 text-xs">肩を前後にゆっくり回す×10回。両手を組んで上に伸ばす</div>
+      </div>
+      <div class="bg-gray-800 rounded-xl p-3">
+        <div class="text-orange-400 font-bold mb-1">🧘 背中・腰</div>
+        <div class="text-gray-400 text-xs">立ち上がって体を前後左右に倒す。腰を軽くひねって血流を促す</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 統計 -->
+  <div class="bg-gray-900 rounded-2xl p-4">
+    <div class="flex justify-between items-center mb-2">
+      <h2 class="font-bold text-gray-300">本日の統計</h2>
+      <button onclick="clearStats()" class="text-xs text-gray-600 hover:text-gray-400 transition">リセット</button>
+    </div>
+    <div class="grid grid-cols-3 gap-2 text-center text-sm">
+      <div class="bg-gray-800 rounded-xl p-2">
+        <div id="stat-breaks" class="text-2xl font-bold text-teal-400">0</div>
+        <div class="text-xs text-gray-500">目休憩</div>
+      </div>
+      <div class="bg-gray-800 rounded-xl p-2">
+        <div id="stat-standups" class="text-2xl font-bold text-orange-400">0</div>
+        <div class="text-xs text-gray-500">立ち上がり</div>
+      </div>
+      <div class="bg-gray-800 rounded-xl p-2">
+        <div id="stat-work" class="text-2xl font-bold text-blue-400">0</div>
+        <div class="text-xs text-gray-500">作業ブロック</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const STRETCH_GUIDES = {
+  eye: {
+    label: '👁 目の休憩タイム！',
+    content: '20秒間、20フィート（約6m）先を見つめてください。\n窓の外の遠くの景色や木、建物を選んで、ゆっくりと視線を合わせましょう。',
+    color: 'text-teal-300'
+  },
+  standup: {
+    label: '🚶 立ち上がって歩こう！',
+    content: '1〜2分間、席を立って歩きましょう。\n• 軽く歩いて血流を促す\n• 肩を前後に回す×10回\n• 首を左右にゆっくり傾ける\n• 深呼吸を3回',
+    color: 'text-orange-300'
+  }
+};
+
+let running = false;
+let phase = 'work'; // 'work', 'eye-break', 'standup'
+let interval = null;
+let timeLeft = 0;
+let totalPhaseTime = 0;
+let workBlockCount = 0;
+let breaksDone = 0;
+let standupsDone = 0;
+let eyeBreaksDone = 0;
+let cyclesSinceStandup = 0;
+
+const CIRCUMFERENCE = 2 * Math.PI * 88; // 552.9
+
+function getSettings() {
+  return {
+    work: parseInt(document.getElementById('work-interval').value) * 60,
+    eyeBreak: parseInt(document.getElementById('break-interval').value),
+    standup: parseInt(document.getElementById('standup-interval').value) * 60,
+  };
+}
+
+function loadStats() {
+  const today = new Date().toDateString();
+  const saved = JSON.parse(localStorage.getItem('posture-timer-stats') || '{}');
+  if (saved.date !== today) return { date: today, breaks: 0, standups: 0, workBlocks: 0 };
+  return saved;
+}
+
+function saveStats(stats) {
+  localStorage.setItem('posture-timer-stats', JSON.stringify(stats));
+}
+
+function saveSettings() {
+  const s = getSettings();
+  localStorage.setItem('posture-timer-settings', JSON.stringify({
+    work: document.getElementById('work-interval').value,
+    eyeBreak: document.getElementById('break-interval').value,
+    standup: document.getElementById('standup-interval').value,
+  }));
+}
+
+function loadSettings2() {
+  const s = JSON.parse(localStorage.getItem('posture-timer-settings') || '{}');
+  if (s.work) document.getElementById('work-interval').value = s.work;
+  if (s.eyeBreak) document.getElementById('break-interval').value = s.eyeBreak;
+  if (s.standup) document.getElementById('standup-interval').value = s.standup;
+  updateIntervalDisplay();
+}
+
+function updateIntervalDisplay() {
+  const wi = document.getElementById('work-interval').value;
+  const bi = document.getElementById('break-interval').value;
+  const si = document.getElementById('standup-interval').value;
+  document.getElementById('work-interval-val').textContent = wi + '分';
+  document.getElementById('break-interval-val').textContent = bi + '秒';
+  document.getElementById('standup-interval-val').textContent = si + '分';
+  if (!running) resetTimer();
+  saveSettings();
+}
+
+function updateStatsDisplay() {
+  const stats = loadStats();
+  document.getElementById('stat-breaks').textContent = stats.breaks;
+  document.getElementById('stat-standups').textContent = stats.standups;
+  document.getElementById('stat-work').textContent = stats.workBlocks;
+}
+
+function clearStats() {
+  const today = new Date().toDateString();
+  saveStats({ date: today, breaks: 0, standups: 0, workBlocks: 0 });
+  updateStatsDisplay();
+}
+
+function startWorkPhase() {
+  phase = 'work';
+  const settings = getSettings();
+  totalPhaseTime = settings.work;
+  timeLeft = totalPhaseTime;
+  document.getElementById('timer-ring').className = 'relative w-56 h-56 ring-pulse rounded-full';
+  document.getElementById('progress-ring').setAttribute('stroke', 'rgb(16,185,129)');
+  document.getElementById('phase-label').textContent = '作業時間';
+  document.getElementById('phase-label').className = 'text-sm font-bold text-teal-400 mb-1';
+  document.getElementById('phase-info-card').classList.add('hidden');
+  updateTimer();
+}
+
+function startEyeBreak() {
+  phase = 'eye-break';
+  const settings = getSettings();
+  totalPhaseTime = settings.eyeBreak;
+  timeLeft = totalPhaseTime;
+  document.getElementById('timer-ring').className = 'relative w-56 h-56 break-glow rounded-full';
+  document.getElementById('progress-ring').setAttribute('stroke', 'rgb(251,191,36)');
+  document.getElementById('phase-label').textContent = '目の休憩';
+  document.getElementById('phase-label').className = 'text-sm font-bold text-yellow-400 mb-1';
+  showPhaseInfo('eye');
+  sendNotification('👁 目の休憩タイム！', '20秒間、遠くを見てください');
+  updateTimer();
+}
+
+function startStandupPhase() {
+  phase = 'standup';
+  totalPhaseTime = 90; // 1.5分
+  timeLeft = totalPhaseTime;
+  document.getElementById('timer-ring').className = 'relative w-56 h-56 break-glow rounded-full';
+  document.getElementById('progress-ring').setAttribute('stroke', 'rgb(251,146,60)');
+  document.getElementById('phase-label').textContent = '立ち上がり';
+  document.getElementById('phase-label').className = 'text-sm font-bold text-orange-400 mb-1';
+  showPhaseInfo('standup');
+  sendNotification('🚶 立ち上がり時間！', '1〜2分、歩いてストレッチしましょう');
+  updateTimer();
+}
+
+function showPhaseInfo(type) {
+  const guide = STRETCH_GUIDES[type];
+  document.getElementById('phase-content').textContent = guide.label;
+  document.getElementById('phase-content').className = `text-lg font-bold ${guide.color} mb-2`;
+  document.getElementById('stretch-guide').innerHTML = guide.content.replace(/\n/g, '<br>');
+  document.getElementById('phase-info-card').classList.remove('hidden');
+}
+
+function markDone() {
+  const settings = getSettings();
+  const si = document.getElementById('standup-interval').value;
+  if (phase === 'eye-break') {
+    eyeBreaksDone++;
+    breaksDone++;
+    const stats = loadStats();
+    stats.breaks++;
+    saveStats(stats);
+    updateStatsDisplay();
+    // スタンダップチェック
+    const standupCycles = Math.floor(settings.standup / settings.work);
+    cyclesSinceStandup++;
+    if (cyclesSinceStandup >= standupCycles) {
+      cyclesSinceStandup = 0;
+      startStandupPhase();
+      return;
+    }
+  } else if (phase === 'standup') {
+    standupsDone++;
+    const stats = loadStats();
+    stats.standups++;
+    saveStats(stats);
+    updateStatsDisplay();
+  }
+  startWorkPhase();
+  document.getElementById('break-count').textContent = `休憩 ${eyeBreaksDone}回`;
+}
+
+function updateTimer() {
+  const m = Math.floor(timeLeft / 60);
+  const s = timeLeft % 60;
+  const display = timeLeft >= 60
+    ? `${m}:${s.toString().padStart(2,'0')}`
+    : `${timeLeft}秒`;
+  document.getElementById('timer-display').textContent = display;
+  document.getElementById('phase-desc').textContent = `あと ${timeLeft >= 60 ? m+'分' : timeLeft+'秒'}`;
+
+  // プログレスリング
+  const pct = timeLeft / totalPhaseTime;
+  const offset = CIRCUMFERENCE * (1 - pct);
+  document.getElementById('progress-ring').setAttribute('stroke-dashoffset', offset);
+}
+
+function toggleTimer() {
+  if (running) {
+    clearInterval(interval);
+    running = false;
+    document.getElementById('start-stop-btn').textContent = '▶ 再開';
+    document.getElementById('start-stop-btn').className = 'bg-teal-600 hover:bg-teal-500 font-bold px-8 py-3 rounded-xl transition text-lg';
+  } else {
+    running = true;
+    document.getElementById('start-stop-btn').textContent = '⏸ 停止';
+    document.getElementById('start-stop-btn').className = 'bg-gray-600 hover:bg-gray-500 font-bold px-8 py-3 rounded-xl transition text-lg';
+    interval = setInterval(() => {
+      timeLeft--;
+      updateTimer();
+      if (timeLeft <= 0) {
+        if (phase === 'work') {
+          // 作業完了
+          workBlockCount++;
+          const stats = loadStats();
+          stats.workBlocks++;
+          saveStats(stats);
+          updateStatsDisplay();
+          addWorkBlock();
+          startEyeBreak();
+        } else {
+          // 休憩自動終了
+          markDone();
+        }
+      }
+    }, 1000);
+  }
+}
+
+function resetTimer() {
+  clearInterval(interval);
+  running = false;
+  phase = 'work';
+  workBlockCount = 0;
+  breaksDone = 0;
+  eyeBreaksDone = 0;
+  standupsDone = 0;
+  cyclesSinceStandup = 0;
+  document.getElementById('start-stop-btn').textContent = '▶ スタート';
+  document.getElementById('start-stop-btn').className = 'bg-teal-600 hover:bg-teal-500 font-bold px-8 py-3 rounded-xl transition text-lg';
+  document.getElementById('timer-ring').className = 'relative w-56 h-56 ring-pulse rounded-full';
+  document.getElementById('progress-ring').setAttribute('stroke', 'rgb(16,185,129)');
+  document.getElementById('phase-label').textContent = '作業時間';
+  document.getElementById('phase-label').className = 'text-sm font-bold text-teal-400 mb-1';
+  document.getElementById('phase-info-card').classList.add('hidden');
+  document.getElementById('break-count').textContent = '休憩 0回';
+  document.getElementById('work-blocks').innerHTML = '';
+  document.getElementById('standup-indicator').textContent = '';
+  const settings = getSettings();
+  totalPhaseTime = settings.work;
+  timeLeft = totalPhaseTime;
+  updateTimer();
+}
+
+function addWorkBlock() {
+  const el = document.getElementById('work-blocks');
+  const block = document.createElement('div');
+  const settings = getSettings();
+  const standupCycles = Math.ceil(parseInt(document.getElementById('standup-interval').value) / parseInt(document.getElementById('work-interval').value));
+  const isPreStandup = (workBlockCount % standupCycles === 0);
+  block.className = `w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold ${isPreStandup ? 'bg-orange-500' : 'bg-teal-600'}`;
+  block.textContent = workBlockCount;
+  block.title = `作業ブロック ${workBlockCount}`;
+  el.appendChild(block);
+
+  const nextStandup = standupCycles - (workBlockCount % standupCycles);
+  if (nextStandup <= standupCycles) {
+    document.getElementById('standup-indicator').textContent = `立ち上がりまで ${nextStandup}ブロック`;
+  }
+}
+
+async function requestNotification() {
+  if (!('Notification' in window)) {
+    alert('このブラウザは通知に対応していません');
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  const btn = document.getElementById('notif-btn');
+  if (perm === 'granted') {
+    btn.textContent = '✓ 通知有効';
+    btn.className = 'bg-teal-700 text-xs px-3 py-1.5 rounded-lg';
+  } else {
+    btn.textContent = '✗ 許可されていません';
+  }
+}
+
+function sendNotification(title, body) {
+  if (Notification.permission === 'granted') {
+    new Notification(title, { body, icon: '' });
+  }
+}
+
+// 初期化
+loadSettings2();
+resetTimer();
+updateStatsDisplay();
+if (Notification.permission === 'granted') {
+  document.getElementById('notif-btn').textContent = '✓ 通知有効';
+  document.getElementById('notif-btn').className = 'bg-teal-700 text-xs px-3 py-1.5 rounded-lg';
+}
+</script>
+</body>
+</html>
