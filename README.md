@@ -124,3 +124,6 @@ You can customize the app by editing `index.html`:
 No license is specified in the current project. Add a `LICENSE` file
 before distributing or reusing the project if you want to grant others
 explicit usage rights.
+
+
+LIVE DOME **https://deskzen-app.lovable.app**
